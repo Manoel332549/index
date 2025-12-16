@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ระบบยืม-คืนกุญแจห้อง (HTML+JS)</title>
+
+  <style>
+    body { font-family: sans-serif; background: #f2f2f2; padding: 20px; }
+    .container { max-width: 900px; margin: auto; background: #fff; padding: 20px; border-radius: 10px; }
+    h1 { margin-bottom: 15px; }
+    .btn { padding: 6px 12px; border: 1px solid #333; border-radius: 6px; cursor: pointer; background: #eee; }
+    .btn-primary { background: #2196f3; color: #fff; border-color: #1976d2; }
+    .btn-danger { background: #e53935; color: #fff; border-color: #b71c1c; }
+    .btn-success { background: #4caf50; color: #fff; border-color: #388e3c; }
+    .card { border: 1px solid #ccc; padding: 10px; border-radius: 8px; margin-bottom: 10px; background: #fafafa; }
+    .row { display: flex; gap: 10px; }
+    input, select { padding: 6px; width: 100%; }
+    #modal { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: none; align-items: center; justify-content: center; }
+    #modal-box { background: #fff; padding: 20px; border-radius: 10px; width: 350px; }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <h1>ระบบยืม-คืนกุญแจห้อง (HTML + JavaScript)</h1>
+
+    <div class="row" style="margin-bottom: 10px;">
+      <button class="btn btn-primary" onclick="openAddModal()">เพิ่มกุญแจ</button>
+      <button class="btn" onclick="sendEmail()">ส่งอีเมลรายงาน</button>
+      <button class="btn" onclick="downloadCSV()">ดาวน์โหลด CSV</button>
+    </div>
+
+    <div class="row" style="margin-bottom: 10px;">
+      <select id="filter" onchange="render()">
+        <option value="all">ทั้งหมด</option>
+        <option value="available">ว่าง</option>
+        <option value="borrowed">ถูกยืม</option>
+      </select>
+
+      <input id="search" placeholder="ค้นหา..." onkeyup="render()" />
+      <button class="btn btn-danger" onclick="clearAll()">ล้างข้อมูล</button>
+    </div>
+
+    <div id="list"></div>
+  </div>
+
+  <!-- Modal -->
+  <div id="modal">
+    <div id="modal-box">
+      <h3 id="modal-title">เพิ่มกุญแจ</h3>
+      <input id="room" placeholder="ห้อง" />
+      <input id="labelKey" placeholder="ป้ายกุญแจ" style="margin-top: 5px;" />
+      <input id="note" placeholder="หมายเหตุ" style="margin-top: 5px;" />
+
+      <div class="row" style="margin-top: 10px;">
+        <button class="btn" onclick="closeModal()">ยกเลิก</button>
+        <button class="btn btn-primary" onclick="saveKey()">บันทึก</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+
+/* ------------------ ตัวแปรหลัก ------------------ */
+let keys = [];
+let editingId = null;
+
+/* ------------------ โหลด / บันทึกข้อมูล ------------------ */
+function load() {
+  const raw = localStorage.getItem('keyLoanHTML');
+  keys = raw ? JSON.parse(raw) : [];
+}
+function save() {
+  localStorage.setItem('keyLoanHTML', JSON.stringify(keys));
+}
+
+/* ------------------ Modal ------------------ */
+function openAddModal(id = null) {
+  editingId = id;
+  document.getElementById('modal').style.display = 'flex';
+
+  if (id) {
+    const k = keys.find(x => x.id === id);
+    document.getElementById('room').value = k.room;
+    document.getElementById('labelKey').value = k.label;
+    document.getElementById('note').value = k.note;
+    document.getElementById('modal-title').innerText = 'แก้ไขกุญแจ';
+  } else {
+    document.getElementById('room').value = '';
+    document.getElementById('labelKey').value = '';
+    document.getElementById('note').value = '';
+    document.getElementById('modal-title').innerText = 'เพิ่มกุญแจ';
+  }
+}
+function closeModal() {
+  document.getElementById('modal').style.display = 'none';
+}
+
+/* ------------------ บันทึก / แก้ไขกุญแจ ------------------ */
+function saveKey() {
+  const room = document.getElementById('room').value.trim();
+  const label = document.getElementById('labelKey').value.trim();
+  const note = document.getElementById('note').value.trim();
+
+  if (!room || !label) return alert('กรุณากรอกข้อมูลให้ครบ');
+
+  if (editingId) {
+    keys = keys.map(k =>
+      k.id === editingId ? { ...k, room, label, note } : k
+    );
+  } else {
+    keys.push({
+      id: Date.now(),
+      room,
+      label,
+      note,
+      status: 'available',
+      borrower: '',
+      borrowedAt: ''
+    });
+  }
+
+  save();
+  closeModal();
+  render();
+}
+
+/* ------------------ ยืม / คืน / ลบ ------------------ */
+function borrowKey(id) {
+  const borrower = prompt('ชื่อผู้ยืม:');
+  if (!borrower) return;
+
+  const note = prompt('หมายเหตุเพิ่มเติม (ไม่จำเป็น):') || '';
+
+  keys = keys.map(k =>
+    k.id === id
+      ? {
+          ...k,
+          status: 'borrowed',
+          borrower,
+          note,
+          borrowedAt: new Date().toLocaleString()
+        }
+      : k
+  );
+
+  save();
+  render();
+}
+
+function returnKey(id) {
+  if (!confirm('ยืนยันการคืนกุญแจ?')) return;
+
+  keys = keys.map(k =>
+    k.id === id
+      ? { ...k, status: 'available', borrower: '', note: '', borrowedAt: '' }
+      : k
+  );
+
+  save();
+  render();
+}
+
+function removeKey(id) {
+  if (!confirm('ต้องการลบกุญแจนี้?')) return;
+  keys = keys.filter(k => k.id !== id);
+  save();
+  render();
+}
+
+/* ------------------ แสดงรายการ ------------------ */
+function render() {
+  const filter = document.getElementById('filter').value;
+  const search = document.getElementById('search').value.toLowerCase();
+
+  let list = keys.filter(k => {
+    if (filter === 'available' && k.status !== 'available') return false;
+    if (filter === 'borrowed' && k.status !== 'borrowed') return false;
+    if (search && !`${k.room} ${k.label} ${k.borrower}`.toLowerCase().includes(search))
+      return false;
+    return true;
+  });
+
+  const box = document.getElementById('list');
+  box.innerHTML = '';
+
+  list.forEach(k => {
+    const div = document.createElement('div');
+    div.className = 'card';
+    div.innerHTML = `
+      <b>${k.room} — ${k.label}</b><br>
+      สถานะ: <span style="color:${k.status==='available'?'green':'red'}">${k.status}</span><br>
+      ผู้ยืม: ${k.borrower || '-'}<br>
+      เวลา: ${k.borrowedAt || '-'}<br>
+      หมายเหตุ: ${k.note || '-'}<br><br>
+
+      ${
+        k.status === 'available'
+          ? `<button class='btn btn-success' onclick='borrowKey(${k.id})'>ยืม</button>`
+          : `<button class='btn btn-success' onclick='returnKey(${k.id})'>คืน</button>`
+      }
+
+      <button class='btn' onclick='openAddModal(${k.id})'>แก้ไข</button>
+      <button class='btn btn-danger' onclick='removeKey(${k.id})'>ลบ</button>
+    `;
+    box.appendChild(div);
+  });
+
+  if (list.length === 0) {
+    box.innerHTML = '<center>ไม่มีข้อมูล</center>';
+  }
+}
+
+function sendEmail() {
+  const subject = encodeURIComponent("รายงานการยืม-คืนกุญแจ");
+  const body = encodeURIComponent(generateReport());
+
+  // ใส่อีเมลหลายคน (คั่นด้วย ,)
+  const to ="Nongzy18@gmail.com";
+  const cc = "8vasin1@gmail.com";
+
+  const mailto = `mailto:${to}?cc=${cc}&subject=${subject}&body=${body}`;
+  window.location.href = mailto;
+
+
+  // เปิด Gmail App ก่อน
+  window.location.href = gmailApp;
+
+  // ถ้าเปิดไม่ได้ ให้ fallback ไป mailto (ปลอดภัยกว่า Gmail Web)
+  setTimeout(() => { window.location.href = mailto; }, 600);
+}
+
+function generateReport() {
+  let text = "";
+  keys.forEach(k => {
+    text += `ห้อง: ${k.room}\n`;
+    text += `ป้าย: ${k.label}\n`;
+    text += `สถานะ: ${k.status}\n`;
+    text += `ผู้ยืม: ${k.borrower || '-'}\n`;
+    text += `เวลา: ${k.borrowedAt || '-'}\n`;
+    text += `หมายเหตุ: ${k.note || '-'}\n`;
+    text += `---------------------------\n`;
+  });
+  return text;
+}
+
+/* ------------------ ดาวน์โหลด CSV ------------------ */
+function downloadCSV() {
+  let csv = 'id,room,label,status,borrower,borrowedAt,note\n';
+  keys.forEach(k => {
+    csv += `${k.id},"${k.room}","${k.label}",${k.status},"${k.borrower}","${k.borrowedAt}","${k.note}"\n`;
+  });
+
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'key-loan-report.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/* ------------------ ล้างข้อมูลทั้งหมด ------------------ */
+function clearAll() {
+  if (!confirm('ล้างข้อมูลทั้งหมด?')) return;
+  keys = [];
+  save();
+  render();
+}
+
+/* ------------------ เริ่มต้นระบบ ------------------ */
+load();
+render();
+
+</script>
+
+</body>
+</html>
